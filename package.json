@@ -1,0 +1,28 @@
+{
+  "name": "cecilia-quick-reply",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Quick reply composer popover plugin for Cecilia built with @acidify/cecilia-plugin-sdk",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=24.13.0",
+    "pnpm": ">=12 <13"
+  },
+  "scripts": {
+    "dev": "vite build --mode development --watch",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write ."
+  },
+  "devDependencies": {
+    "@acidify/cecilia-plugin-sdk": "^0.28.0",
+    "@biomejs/biome": "2.6.4",
+    "@types/react": "^19.3.0",
+    "react": "19.3.1",
+    "typescript": "7.0.2",
+    "vite": "8.3.5"
+  }
+}
