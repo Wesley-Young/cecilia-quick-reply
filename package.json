@@ -1,6 +1,6 @@
 {
   "name": "cecilia-quick-reply",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Quick reply composer popover plugin for Cecilia built with @acidify/cecilia-plugin-sdk",
   "license": "GPL-3.0-only",

@@ -1,5 +1,5 @@
 import { Button, Separator, SettingRow, Stack, Switch, TextField, toast } from '@acidify/cecilia-plugin-sdk/ui';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 
 import {
   defaultQuickReplies,
@@ -26,51 +26,88 @@ export function QuickReplyManager({ config, updateConfig, compact = false }: Qui
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState('');
   const [editError, setEditError] = useState<string | undefined>();
-  const [saving, setSaving] = useState(false);
+  const [optimisticAutoSend, setOptimisticAutoSend] = useState<boolean | null>(null);
+  const [optimisticReplies, setOptimisticReplies] = useState<string[] | null>(null);
 
-  const activeEditIndex = editingIndex !== null && editingIndex < config.replies.length ? editingIndex : null;
-  const reachedLimit = config.replies.length >= maxQuickReplyCount;
+  const autoSendVersionRef = useRef(0);
+  const repliesVersionRef = useRef(0);
+  const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const mountedRef = useRef(true);
 
-  const persist = async (patch: Record<string, unknown>, successMessage?: string): Promise<boolean> => {
-    setSaving(true);
-    try {
-      await updateConfig(patch);
-      if (successMessage) toast(successMessage);
-      return true;
-    } catch (error) {
-      toast.danger(errorMessageOf(error));
-      return false;
-    } finally {
-      setSaving(false);
-    }
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const autoSend = optimisticAutoSend ?? config.autoSend;
+  const replies = optimisticReplies ?? config.replies;
+  const repliesRef = useRef(replies);
+  repliesRef.current = replies;
+
+  const activeEditIndex = editingIndex !== null && editingIndex < replies.length ? editingIndex : null;
+  const reachedLimit = replies.length >= maxQuickReplyCount;
+
+  const enqueueWrite = (task: () => Promise<void>) => {
+    const next = writeQueueRef.current.then(task, task);
+    writeQueueRef.current = next;
+    return next;
   };
 
   const handleToggleAutoSend = (selected: boolean) => {
-    if (saving) return;
-    void persist({ autoSend: selected });
+    const version = ++autoSendVersionRef.current;
+    setOptimisticAutoSend(selected);
+    void enqueueWrite(async () => {
+      try {
+        await updateConfig({ autoSend: selected });
+      } catch (error) {
+        toast.danger(errorMessageOf(error));
+      } finally {
+        if (mountedRef.current && autoSendVersionRef.current === version) {
+          setOptimisticAutoSend(null);
+        }
+      }
+    });
   };
 
-  const handleAdd = async (event?: FormEvent) => {
+  const persistReplies = (next: string[], successMessage?: string) => {
+    const version = ++repliesVersionRef.current;
+    repliesRef.current = next;
+    setOptimisticReplies(next);
+    void enqueueWrite(async () => {
+      try {
+        await updateConfig({ replies: next });
+        if (successMessage) toast(successMessage);
+      } catch (error) {
+        toast.danger(errorMessageOf(error));
+      } finally {
+        if (mountedRef.current && repliesVersionRef.current === version) {
+          setOptimisticReplies(null);
+        }
+      }
+    });
+  };
+
+  const handleAdd = (event?: FormEvent) => {
     event?.preventDefault();
-    if (saving) return;
-    if (reachedLimit) {
+    const current = repliesRef.current;
+    if (current.length >= maxQuickReplyCount) {
       setDraftError(`最多添加 ${maxQuickReplyCount} 条快捷回复`);
       return;
     }
-    const check = validateQuickReplyText(draft, config.replies);
+    const check = validateQuickReplyText(draft, current);
     if (!check.ok) {
       setDraftError(check.message);
       return;
     }
-    const ok = await persist({ replies: [...config.replies, check.text] }, '已添加快捷回复');
-    if (ok) {
-      setDraft('');
-      setDraftError(undefined);
-    }
+    setDraft('');
+    setDraftError(undefined);
+    persistReplies([...current, check.text], '已添加快捷回复');
   };
 
   const startEdit = (index: number) => {
-    const current = config.replies[index];
+    const current = repliesRef.current[index];
     if (current === undefined) return;
     setEditingIndex(index);
     setEditDraft(current);
@@ -83,54 +120,56 @@ export function QuickReplyManager({ config, updateConfig, compact = false }: Qui
     setEditError(undefined);
   };
 
-  const saveEdit = async () => {
-    if (saving || activeEditIndex === null) return;
-    const check = validateQuickReplyText(editDraft, config.replies, activeEditIndex);
+  const saveEdit = () => {
+    if (activeEditIndex === null) return;
+    const current = repliesRef.current;
+    const check = validateQuickReplyText(editDraft, current, activeEditIndex);
     if (!check.ok) {
       setEditError(check.message);
       return;
     }
-    if (check.text === config.replies[activeEditIndex]) {
+    if (check.text === current[activeEditIndex]) {
       cancelEdit();
       return;
     }
-    const next = [...config.replies];
+    const next = [...current];
     next[activeEditIndex] = check.text;
-    const ok = await persist({ replies: next }, '已更新快捷回复');
-    if (ok) cancelEdit();
+    cancelEdit();
+    persistReplies(next, '已更新快捷回复');
   };
 
-  const moveItem = async (index: number, delta: -1 | 1) => {
-    if (saving) return;
+  const moveItem = (index: number, delta: -1 | 1) => {
+    const current = repliesRef.current;
     const target = index + delta;
-    if (target < 0 || target >= config.replies.length) return;
-    const next = [...config.replies];
+    if (target < 0 || target >= current.length) return;
+    const next = [...current];
     const [moved] = next.splice(index, 1);
     if (moved === undefined) return;
     next.splice(target, 0, moved);
-    const ok = await persist({ replies: next });
-    if (ok && activeEditIndex !== null) {
+    if (activeEditIndex !== null) {
       if (activeEditIndex === index) setEditingIndex(target);
       else if (activeEditIndex === target) setEditingIndex(index);
     }
+    persistReplies(next);
   };
 
-  const removeItem = async (index: number) => {
-    if (saving) return;
-    const next = config.replies.filter((_, i) => i !== index);
-    const ok = await persist({ replies: next }, '已删除快捷回复');
-    if (!ok || activeEditIndex === null) return;
-    if (activeEditIndex === index) cancelEdit();
-    else if (activeEditIndex > index) setEditingIndex(activeEditIndex - 1);
+  const removeItem = (index: number) => {
+    const current = repliesRef.current;
+    if (index < 0 || index >= current.length) return;
+    const next = current.filter((_, i) => i !== index);
+    if (activeEditIndex !== null) {
+      if (activeEditIndex === index) cancelEdit();
+      else if (activeEditIndex > index) setEditingIndex(activeEditIndex - 1);
+    }
+    persistReplies(next, '已删除快捷回复');
   };
 
-  const restoreDefaults = async () => {
-    if (saving) return;
-    const ok = await persist({ replies: [...defaultQuickReplies] }, '已恢复默认快捷回复');
-    if (ok) cancelEdit();
+  const restoreDefaults = () => {
+    cancelEdit();
+    persistReplies([...defaultQuickReplies], '已恢复默认快捷回复');
   };
 
-  const showRestoreButton = !isDefaultQuickReplies(config.replies);
+  const showRestoreButton = !isDefaultQuickReplies(replies);
 
   return (
     <Stack
@@ -139,23 +178,12 @@ export function QuickReplyManager({ config, updateConfig, compact = false }: Qui
       className={compact ? 'qr-manager qr-manager--compact' : 'qr-manager'}
     >
       <SettingRow title="点击后直接发送" description="关闭时点击仅插入输入框">
-        <Switch
-          isSelected={config.autoSend}
-          isDisabled={saving}
-          onChange={handleToggleAutoSend}
-          aria-label="点击后直接发送"
-        />
+        <Switch isSelected={autoSend} onChange={handleToggleAutoSend} aria-label="点击后直接发送" />
       </SettingRow>
 
       <Separator />
 
-      <form
-        className="qr-add-form"
-        onSubmit={(event) => {
-          void handleAdd(event);
-        }}
-        noValidate
-      >
+      <form className="qr-add-form" onSubmit={handleAdd} noValidate>
         <div className="qr-add-field">
           <TextField
             value={draft}
@@ -164,12 +192,12 @@ export function QuickReplyManager({ config, updateConfig, compact = false }: Qui
               if (draftError) setDraftError(undefined);
             }}
             placeholder={reachedLimit ? `已达上限（${maxQuickReplyCount} 条）` : '添加新的快捷回复'}
-            isDisabled={saving || reachedLimit}
+            isDisabled={reachedLimit}
             errorMessage={draftError}
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
                 event.preventDefault();
-                void handleAdd();
+                handleAdd();
               }
             }}
           />
@@ -178,24 +206,23 @@ export function QuickReplyManager({ config, updateConfig, compact = false }: Qui
           type="submit"
           variant={activeEditIndex === null ? 'primary' : 'secondary'}
           size="sm"
-          isDisabled={saving || reachedLimit || !draft.trim()}
-          isPending={saving && activeEditIndex === null}
+          isDisabled={reachedLimit || !draft.trim()}
           className="qr-add-submit"
         >
           添加
         </Button>
       </form>
 
-      {config.replies.length === 0 ? (
+      {replies.length === 0 ? (
         <div className="qr-empty">
           <p className="qr-empty-text">还没有配置快捷回复</p>
-          <Button variant="secondary" size="sm" isDisabled={saving} onPress={() => void restoreDefaults()}>
+          <Button variant="secondary" size="sm" onPress={restoreDefaults}>
             恢复默认
           </Button>
         </div>
       ) : (
         <div className="qr-editor-list" role="list" aria-label="快捷回复列表">
-          {config.replies.map((reply, index) => {
+          {replies.map((reply, index) => {
             const isEditing = activeEditIndex === index;
             if (isEditing) {
               return (
@@ -207,26 +234,19 @@ export function QuickReplyManager({ config, updateConfig, compact = false }: Qui
                       if (editError) setEditError(undefined);
                     }}
                     placeholder="输入快捷回复内容"
-                    isDisabled={saving}
                     errorMessage={editError}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter') {
                         event.preventDefault();
-                        void saveEdit();
+                        saveEdit();
                       }
                     }}
                   />
                   <Stack direction="horizontal" gap="xs" justify="end">
-                    <Button variant="secondary" size="sm" isDisabled={saving} onPress={cancelEdit}>
+                    <Button variant="secondary" size="sm" onPress={cancelEdit}>
                       取消
                     </Button>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      isDisabled={saving || !editDraft.trim()}
-                      isPending={saving}
-                      onPress={() => void saveEdit()}
-                    >
+                    <Button variant="primary" size="sm" isDisabled={!editDraft.trim()} onPress={saveEdit}>
                       保存
                     </Button>
                   </Stack>
@@ -244,10 +264,10 @@ export function QuickReplyManager({ config, updateConfig, compact = false }: Qui
                     variant="ghost"
                     size="sm"
                     isIconOnly
-                    isDisabled={saving || index === 0}
+                    isDisabled={index === 0}
                     aria-label="上移"
                     className="qr-icon-btn"
-                    onPress={() => void moveItem(index, -1)}
+                    onPress={() => moveItem(index, -1)}
                   >
                     <ArrowUpIcon className="qr-icon--sm" />
                   </Button>
@@ -255,10 +275,10 @@ export function QuickReplyManager({ config, updateConfig, compact = false }: Qui
                     variant="ghost"
                     size="sm"
                     isIconOnly
-                    isDisabled={saving || index === config.replies.length - 1}
+                    isDisabled={index === replies.length - 1}
                     aria-label="下移"
                     className="qr-icon-btn"
-                    onPress={() => void moveItem(index, 1)}
+                    onPress={() => moveItem(index, 1)}
                   >
                     <ArrowDownIcon className="qr-icon--sm" />
                   </Button>
@@ -266,7 +286,6 @@ export function QuickReplyManager({ config, updateConfig, compact = false }: Qui
                     variant="ghost"
                     size="sm"
                     isIconOnly
-                    isDisabled={saving}
                     aria-label="编辑"
                     className="qr-icon-btn"
                     onPress={() => startEdit(index)}
@@ -277,10 +296,9 @@ export function QuickReplyManager({ config, updateConfig, compact = false }: Qui
                     variant="ghost"
                     size="sm"
                     isIconOnly
-                    isDisabled={saving}
                     aria-label="删除"
                     className="qr-icon-btn qr-icon-btn--danger"
-                    onPress={() => void removeItem(index)}
+                    onPress={() => removeItem(index)}
                   >
                     <TrashIcon className="qr-icon--sm" />
                   </Button>
@@ -291,13 +309,13 @@ export function QuickReplyManager({ config, updateConfig, compact = false }: Qui
         </div>
       )}
 
-      {config.replies.length > 0 && (
+      {replies.length > 0 && (
         <Stack direction="horizontal" align="center" justify="between" className="qr-manager-footer">
           <span className="qr-count">
-            共 {config.replies.length} / {maxQuickReplyCount} 条
+            共 {replies.length} / {maxQuickReplyCount} 条
           </span>
           {showRestoreButton ? (
-            <Button variant="ghost" size="sm" isDisabled={saving} onPress={() => void restoreDefaults()}>
+            <Button variant="ghost" size="sm" onPress={restoreDefaults}>
               恢复默认
             </Button>
           ) : null}
