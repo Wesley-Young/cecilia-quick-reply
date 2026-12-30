@@ -186,8 +186,8 @@ importers:
   .:
     devDependencies:
       '@acidify/cecilia-plugin-sdk':
-        specifier: ^0.28.0
-        version: 0.28.0(react@19.3.1)(vite@8.3.5)
+        specifier: ^0.29.1
+        version: 0.29.1(react@19.3.1)(vite@8.3.5)
       '@biomejs/biome':
         specifier: 2.6.4
         version: 2.6.4
@@ -206,16 +206,19 @@ importers:
 
 packages:
 
-  '@acidify/cecilia-plugin-sdk@0.28.0':
-    resolution: {integrity: sha512-cI4XFTkJw4rl9jhxG5vtx5YTwOxMjmD7Ooo7bpxSUSOOu+++nS8aO4j+C6vrXYtb3oqxnxaFQVSeRBmSaFIdIw==}
+  '@acidify/cecilia-plugin-sdk@0.29.1':
+    resolution: {integrity: sha512-tWYghhta9nUyTCW4k+5vtyiQG6BLLQFrXWUAcHCLZl9vd2alZx/rfwL6k9wymYV1UZubdGTWNAjSr5stjJZcNA==}
     peerDependencies:
       '@tanstack/react-query': '>=5.0.0'
       react: '>=19.0.0'
+      react-dom: '>=19.0.0'
       vite: '>=6.0.0'
     peerDependenciesMeta:
       '@tanstack/react-query':
         optional: true
       react:
+        optional: true
+      react-dom:
         optional: true
       vite:
         optional: true
@@ -719,7 +722,7 @@ packages:
 
 snapshots:
 
-  '@acidify/cecilia-plugin-sdk@0.28.0(react@19.3.1)(vite@8.3.5)':
+  '@acidify/cecilia-plugin-sdk@0.29.1(react@19.3.1)(vite@8.3.5)':
     optionalDependencies:
       react: 19.3.1
       vite: 8.3.5

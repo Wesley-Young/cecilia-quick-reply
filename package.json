@@ -1,6 +1,6 @@
 {
   "name": "cecilia-quick-reply",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "Quick reply composer popover plugin for Cecilia built with @acidify/cecilia-plugin-sdk",
   "license": "GPL-3.0-only",
@@ -18,7 +18,7 @@
     "format": "biome check --write ."
   },
   "devDependencies": {
-    "@acidify/cecilia-plugin-sdk": "^0.28.0",
+    "@acidify/cecilia-plugin-sdk": "^0.29.1",
     "@biomejs/biome": "2.6.4",
     "@types/react": "^19.3.0",
     "react": "19.3.1",
