@@ -3,7 +3,7 @@
   "apiVersion": 1,
   "id": "quick-reply",
   "name": "快捷回复",
-  "description": "在输入框工具栏与 /qr 触发菜单中提供可自定义的常用快捷回复",
+  "description": "亲亲，您反馈的问题已经帮您转交相关部门核实了呢，还请您耐心等待后续通知，感谢您对纱露朵的理解与支持喵～",
   "version": "1.0.2",
   "author": "Cecilia",
   "minCeciliaVersion": "0.26.0",
